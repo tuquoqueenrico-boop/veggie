@@ -1,0 +1,54 @@
+name: Build Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Crea il progetto Android
+        run: |
+          mkdir -p app/www && cp index.html app/www/index.html
+          cd app
+          cat > package.json <<'JSON'
+          {"name":"corsa-coach","version":"1.0.0","private":true,"dependencies":{"@capacitor/core":"^6.2.0","@capacitor/android":"^6.2.0","@capacitor/cli":"^6.2.0","@capacitor-community/background-geolocation":"^1.2.0"}}
+          JSON
+          cat > capacitor.config.json <<'JSON'
+          {"appId":"it.corsacoach.app","appName":"Corsa Coach","webDir":"www"}
+          JSON
+          npm install --legacy-peer-deps
+          npx cap add android
+          python3 - <<'PY'
+          p='android/app/src/main/AndroidManifest.xml'
+          s=open(p).read()
+          perms=['ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','ACCESS_BACKGROUND_LOCATION','FOREGROUND_SERVICE','FOREGROUND_SERVICE_LOCATION','POST_NOTIFICATIONS','WAKE_LOCK']
+          add=''.join('    <uses-permission android:name="android.permission.%s" />\n' % x for x in perms)
+          open(p,'w').write(s.replace('</manifest>',add+'</manifest>'))
+          PY
+          npx cap sync android
+      - name: Compila
+        run: |
+          cd app/android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: corsa-coach-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Pubblica nelle Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Corsa Coach - build ${{ github.run_number }}
+          files: app/android/app/build/outputs/apk/debug/app-debug.apk
